@@ -198,6 +198,58 @@ function probeUrl(url, timeoutMs = 6000, signal) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Watt Toolkit ships a requireAdministrator manifest, so a plain CreateProcess from a
+// non-elevated host fails with EACCES. Spawn errors are asynchronous events: without a
+// listener they surface as an uncaught exception and take the whole host process down, so
+// every child gets an error handler and a ShellExecute fallback that can raise UAC.
+async function launchApp(exe) {
+  const attempts = []
+
+  const direct = await new Promise((resolve) => {
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    try {
+      const child = spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false })
+      child.once('error', (error) => finish({ ok: false, method: 'direct', error: String(error.code || error.message || error) }))
+      child.once('spawn', () => {
+        child.unref()
+        finish({ ok: true, method: 'direct', error: null })
+      })
+      setTimeout(() => finish({ ok: true, method: 'direct', error: null }), 1500)
+    } catch (error) {
+      finish({ ok: false, method: 'direct', error: String(error.code || error.message || error) })
+    }
+  })
+  attempts.push(direct)
+  if (direct.ok) return { ok: true, method: 'direct', attempts }
+
+  const shellExec = await new Promise((resolve) => {
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    try {
+      const child = spawn('cmd.exe', ['/c', 'start', '', exe], { detached: true, stdio: 'ignore', windowsHide: true })
+      child.once('error', (error) => finish({ ok: false, method: 'shellexec', error: String(error.code || error.message || error) }))
+      child.once('spawn', () => {
+        child.unref()
+        finish({ ok: true, method: 'shellexec', error: null })
+      })
+      setTimeout(() => finish({ ok: true, method: 'shellexec', error: null }), 1500)
+    } catch (error) {
+      finish({ ok: false, method: 'shellexec', error: String(error.code || error.message || error) })
+    }
+  })
+  attempts.push(shellExec)
+  return { ok: shellExec.ok, method: shellExec.ok ? 'shellexec' : 'failed', attempts }
+}
+
 export const name = 'net-accelerator'
 export const inject = ['tools']
 
@@ -271,18 +323,14 @@ export function apply(ctx, config) {
 
       let state = await snapshot(exec.signal, action === 'ensure' ? 5000 : 6000)
       let startedApp = false
+      let launch = null
       const exe = await getSteamExe()
 
       if (action === 'ensure' && !state.accelerated && exe) {
         const hostRunning = await run('tasklist', ['/FI', 'IMAGENAME eq Steam++.exe', '/NH'])
         if (!/Steam\+\+\.exe/i.test(hostRunning.stdout)) {
-          try {
-            const child = spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false })
-            child.unref()
-            startedApp = true
-          } catch {
-            startedApp = false
-          }
+          launch = await launchApp(exe)
+          startedApp = launch.ok
         }
         const deadline = Date.now() + waitMs
         while (Date.now() < deadline) {
@@ -295,9 +343,13 @@ export function apply(ctx, config) {
       const needsUserAction = action === 'ensure' && !state.accelerated
       let hint = null
       if (needsUserAction) {
-        hint = exe
-          ? 'Acceleration is still off. Ask the user to open Watt Toolkit and click the acceleration toggle, then call this tool again.'
-          : 'Watt Toolkit was not found at any default location. Ask the user for the Steam++.exe path and set it in this plugin row config (steamExe).'
+        if (!exe) {
+          hint = 'Watt Toolkit was not found at any default location. Ask the user for the Steam++.exe path and set it in this plugin row config (steamExe).'
+        } else if (launch && launch.method === 'failed') {
+          hint = 'Watt Toolkit requires administrator rights, so the automatic launch was blocked. Ask the user to start Watt Toolkit manually and click the acceleration toggle, then call this tool again.'
+        } else {
+          hint = 'Acceleration is still off. Ask the user to open Watt Toolkit and click the acceleration toggle, then call this tool again.'
+        }
       }
       return {
         action,
@@ -315,6 +367,7 @@ export function apply(ctx, config) {
         peerCertIssuer: state.peerCertIssuer,
         viaSteamToolsCert: state.viaSteamToolsCert,
         startedApp,
+        launch,
         needsUserAction,
         hint,
         steamExe: exe,

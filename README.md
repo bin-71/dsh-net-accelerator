@@ -122,6 +122,7 @@ net_accelerate { "action": "ensure" }   # 没开就开启并等待
 ## 已知限制
 
 - **启动程序 ≠ 开启加速**。Watt Toolkit 的加速开关在它自己的界面里，命令行启动后不保证自动恢复。插件会在 `waitMs` 内轮询，失败时返回 `needsUserAction: true` 和一句提示，而不会假装成功。
+- **Watt Toolkit 需要管理员权限**。它声明了 `requireAdministrator`，因此自动启动会先尝试直接启动，失败后回退到 ShellExecute 路径（可能弹出 UAC 提示）。两种方式都被拒绝时，工具返回 `launch.method: "failed"` 而不是抛异常。
 - **探测放行证书校验**（原因见上），仅用于连通性判断；插件不读取、不回传任何响应正文。
 - **只支持 Windows**，且假设 Watt Toolkit 使用 hosts + 本地反代这一机制（v3.x 的常规模式）。
 - **依赖运行时动态加载 DSH 内部模块**：profile 安装的插件无法通过正常模块解析找到 `@deepseek-ai/dsh-tools`，因此插件在加载时按 `DSH_INSTALL_DIR` → `process.resourcesPath`（`app.asar` / `app.asar.unpacked`）的顺序定位该包。DSH 大版本升级若改变目录结构，可能需要同步调整。

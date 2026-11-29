@@ -3,6 +3,18 @@
 本项目的版本变更记录，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.1] - 2026-11-29
+
+修复一个会导致宿主进程崩溃的缺陷。
+
+### 修复
+
+- **自动启动失败不再拖垮宿主**。Watt Toolkit 的可执行文件声明了 `requireAdministrator`，从非提权进程直接 `spawn` 会异步抛出 `EACCES`；此前没有为该子进程注册 `error` 监听，这个事件会变成未捕获异常并终止整个宿主进程（崩溃日志中的 `fatal uncaught exception: Error: spawn ... EACCES`）。现在：
+  - 每个子进程都会注册 `error` 监听；
+  - 直接启动失败后，回退到 `cmd /c start`（ShellExecute），可以正常触发 UAC 提权；
+  - 两种方式都失败时返回 `launch.method = "failed"` 与对应提示，而不是抛异常。
+- 工具结果新增 `launch` 字段，记录实际使用的方式（`direct` / `shellexec` / `failed`）与错误信息。
+
 ## [1.0.0] - 2026-11-17
 
 首个可用版本。

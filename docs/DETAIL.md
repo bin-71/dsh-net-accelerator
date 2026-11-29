@@ -57,3 +57,10 @@ it tries `DSH_INSTALL_DIR` first and then locates the package under Electron's
 Starting the executable does not guarantee the accelerator turns itself on; the plugin
 reports that honestly instead of pretending success. It never edits the hosts file itself,
 so turning acceleration off stays a job for Watt Toolkit.
+
+Watt Toolkit's executable declares `requireAdministrator`, so a plain `spawn` from the
+non-elevated host fails with `EACCES`. Because spawn errors are asynchronous events that
+become uncaught exceptions without a listener (which terminates the host process), every
+child gets an error handler, and a failed direct launch falls back to `cmd /c start`
+(ShellExecute, which can raise UAC). When both paths fail the tool returns
+`launch.method: "failed"` with a hint instead of throwing.

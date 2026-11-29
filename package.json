@@ -1,6 +1,6 @@
 {
   "name": "@local/net-accelerator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Check and enable Watt Toolkit (Steam++) network acceleration before external downloads.",
